@@ -150,7 +150,7 @@ synchronously; these automatic-status safeguards do not change them.
 Run the P4 regression tests without contacting a Perforce server:
 
 ```powershell
-emacs --batch -Q -L local-packages -l p4-tests.el -f ert-run-tests-batch-and-exit
+emacs --batch -Q -L local-packages -l local-packages\p4-tests.el -f ert-run-tests-batch-and-exit
 ```
 
 ### DDF

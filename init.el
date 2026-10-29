@@ -528,9 +528,9 @@ Warns if buffer has unsaved changes. Also removes stray ^M characters."
   )
 
 ;; Async Perforce gutter for files in the TnT Projectile project.
-(load (expand-file-name "p4-gutter" user-emacs-directory))
 (use-package p4-gutter
   :ensure nil
+  :load-path "local-packages"
   :after projectile
   :config
   (global-p4-gutter-mode +1)
@@ -847,16 +847,17 @@ Warns if buffer has unsaved changes. Also removes stray ^M characters."
   :mode ("\\.ddf\\'" . ddf-ts-mode))
 
 ;; Load tree-sitter utilities (C++ symbol browsing with consult)
-(load (expand-file-name "treesit-utils" user-emacs-directory))
 (use-package treesit-utils
   :ensure nil
+  :load-path "local-packages"
   ;; Kept as fallback; primary keybinding is now symbols-server-find-symbols
   )
 
 ;; Load symbols-server client (C++ symbol server over JSON-stdio)
-(load (expand-file-name "symbols-server" user-emacs-directory))
 (use-package symbols-server
   :ensure nil
+  :load-path "local-packages"
+  :demand t ; installs save and xref hooks when loaded
   :bind(
         ("M-s M-s" . symbols-server-find-symbols)
         )
