@@ -406,12 +406,31 @@ Keep the result buffer and report ABORTED only after the runner acknowledges."
 (define-derived-mode my-projectile-tests-mode special-mode "Projectile Tests"
   "Major mode for parallel Google Test results.
 Press TAB or RET on a failed test to expand its rerun logs.
+Press w to copy the visible text, leaving out folded logs.
 Press a to abort the batch, keeping the results collected so far."
   (setq-local outline-regexp "^\\* ")
   (outline-minor-mode 1))
 
+(defun my-projectile-tests-copy-visible (beg end)
+  "Copy the visible text between BEG and END, omitting folded logs.
+Interactively, copy the active region, or the whole buffer without one."
+  (interactive (if (use-region-p)
+                   (list (region-beginning) (region-end))
+                 (list (point-min) (point-max))))
+  (let ((pos beg)
+        chunks)
+    (while (< pos end)
+      (let ((next (next-single-char-property-change pos 'invisible nil end)))
+        (unless (invisible-p pos)
+          (push (buffer-substring-no-properties pos next) chunks))
+        (setq pos next)))
+    (kill-new (apply #'concat (nreverse chunks)))
+    (deactivate-mark)
+    (message "Copied visible test results")))
+
 (define-key my-projectile-tests-mode-map (kbd "TAB") #'outline-toggle-children)
 (define-key my-projectile-tests-mode-map (kbd "RET") #'outline-toggle-children)
+(define-key my-projectile-tests-mode-map (kbd "w") #'my-projectile-tests-copy-visible)
 (define-key my-projectile-tests-mode-map (kbd "a") #'my-projectile-tests-abort)
 
 (defun my-projectile-tests--delete-outdir (batch)
@@ -1017,7 +1036,7 @@ log, even if a later iteration or diagnostic rerun passes.
 Batches run through emacs-test-runner, which must be built first
 (see README.md).
 Failed cases are rerun with logging enabled; press TAB on a failure in
-the result buffer to inspect its logs.
+the result buffer to inspect its logs, or w to copy only the visible text.
 Press a in settings or results to abort the current run.  The runner stops
 its test processes and acknowledges the abort before Emacs reports ABORTED.
 When called with KIND from Lisp, run that kind directly."

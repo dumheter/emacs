@@ -329,6 +329,30 @@
           (should-not (string-match-p "recording timings\\|recorded timings\\|estimated"
                                       (buffer-string))))))))
 
+(ert-deftest my-projectile-tests-copy-visible-omits-folded-logs ()
+  (with-temp-buffer
+    (my-projectile-tests-mode)
+    (let ((batch (my-projectile-tests-tests--abort-batch (current-buffer)))
+          (kill-ring nil))
+      (setf (my-projectile-tests--batch-elapsed batch) 1
+            (my-projectile-tests--batch-tests batch) '("Suite.A" "Suite.B"))
+      (puthash "Suite.A" 'failed (my-projectile-tests--batch-results batch))
+      (puthash "Suite.B" 'failed (my-projectile-tests--batch-results batch))
+      (puthash "Suite.A" "secret log A\n" (my-projectile-tests--batch-logs batch))
+      (puthash "Suite.B" "secret log B\n" (my-projectile-tests--batch-logs batch))
+      (my-projectile-tests--render batch t)
+      (should (eq (lookup-key my-projectile-tests-mode-map (kbd "w"))
+                  #'my-projectile-tests-copy-visible))
+      (call-interactively #'my-projectile-tests-copy-visible)
+      (should (string-match-p "\\* FAILED: Suite.A\n\\* FAILED: Suite.B" (car kill-ring)))
+      (should-not (string-match-p "secret log" (car kill-ring)))
+      (goto-char (point-min))
+      (search-forward "Suite.A")
+      (outline-show-subtree)
+      (call-interactively #'my-projectile-tests-copy-visible)
+      (should (string-match-p "secret log A" (car kill-ring)))
+      (should-not (string-match-p "secret log B" (car kill-ring))))))
+
 (ert-deftest my-projectile-tests-discovery-results-describe-cache ()
   (let ((batch (make-my-projectile-tests--batch :source "listed" :cache "timings.etr")))
     (should (equal (my-projectile-tests--source-text batch nil)
