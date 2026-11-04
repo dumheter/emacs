@@ -249,6 +249,28 @@ Warns if buffer has unsaved changes. Also removes stray ^M characters."
 (use-package server
   :ensure nil
   :config
+  (defun my-server-remove-stale-file ()
+    "Delete the TCP server file if no other Emacs owns it.
+A forcibly killed Emacs leaves the file behind, which makes
+`server-running-p' report a running server and blocks `server-start'."
+    (when server-use-tcp
+      (let ((file (expand-file-name server-name server-auth-dir)))
+        (when (file-exists-p file)
+          (condition-case err
+              (let* ((pid (with-temp-buffer
+                            (insert-file-contents-literally file)
+                            (when (looking-at "127\\.0\\.0\\.1:[0-9]+ \\([0-9]+\\)")
+                              (string-to-number (match-string 1)))))
+                     (comm (and pid
+                                (/= pid (emacs-pid))
+                                (alist-get 'comm (process-attributes pid)))))
+                (unless (and comm (string-match-p "\\`emacs" comm))
+                  (let (delete-by-moving-to-trash)
+                    (delete-file file))
+                  (message "Removed stale server file %s" file)))
+            (file-error
+             (message "Could not check server file %s: %S" file err)))))))
+  (my-server-remove-stale-file)
   (unless (server-running-p)
 	(server-start))
   )
