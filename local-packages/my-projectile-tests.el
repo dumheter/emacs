@@ -592,6 +592,14 @@ Interactively, copy the active region, or the whole buffer without one."
                 (when (and final failed)
                   (insert (or (gethash test (my-projectile-tests--batch-logs batch))
                               "No rerun output was captured.\n")))))))
+        (when (and final (> skipped 0)
+                   (= (my-projectile-tests--batch-repeat batch) 1))
+          (insert (propertize (format "\n* SKIPPED: %d %s\n"
+                                      skipped (if (= skipped 1) "test" "tests"))
+                              'face 'shadow))
+          (dolist (test (my-projectile-tests--batch-tests batch))
+            (when (eq (gethash test (my-projectile-tests--batch-results batch)) 'skipped)
+              (insert "  " test "\n"))))
         (when final
           (dolist (error-text (reverse (my-projectile-tests--batch-errors batch)))
             (insert (propertize "\n* Batch error\n" 'face 'error)

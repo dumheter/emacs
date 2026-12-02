@@ -353,6 +353,24 @@
       (should (string-match-p "secret log A" (car kill-ring)))
       (should-not (string-match-p "secret log B" (car kill-ring))))))
 
+(ert-deftest my-projectile-tests-lists-skipped-tests ()
+  (with-temp-buffer
+    (my-projectile-tests-mode)
+    (let ((batch (my-projectile-tests-tests--abort-batch (current-buffer))))
+      (setf (my-projectile-tests--batch-elapsed batch) 1
+            (my-projectile-tests--batch-tests batch)
+            '("Suite.A" "Suite.DISABLED_B" "Suite.C"))
+      (puthash "Suite.A" 'passed (my-projectile-tests--batch-results batch))
+      (puthash "Suite.DISABLED_B" 'skipped (my-projectile-tests--batch-results batch))
+      (puthash "Suite.C" 'skipped (my-projectile-tests--batch-results batch))
+      (my-projectile-tests--render batch t)
+      (should (string-match-p "\\* SKIPPED: 2 tests\n  Suite.DISABLED_B\n  Suite.C\n"
+                              (buffer-string)))
+      (should-not (string-match-p "  Suite.A" (buffer-string)))
+      (goto-char (point-min))
+      (search-forward "SKIPPED: 2")
+      (should (invisible-p (1+ (line-end-position)))))))
+
 (ert-deftest my-projectile-tests-discovery-results-describe-cache ()
   (let ((batch (make-my-projectile-tests--batch :source "listed" :cache "timings.etr")))
     (should (equal (my-projectile-tests--source-text batch nil)

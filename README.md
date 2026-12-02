@@ -194,7 +194,8 @@ emacs --batch -Q -L local-packages -l local-packages\ddf-ts-mode-tests.el -f ert
   unit/integration tests. Both disable flags default to enabled, apply only
   to TnT batches, and are saved across Emacs sessions with the other settings.
   Outside TnT it prompts for the Google Test executable. Failed tests are
-  rerun with logging; press `TAB` on a failure to expand its log. Press `w`
+  rerun with logging; press `TAB` on a failure to expand its log. Skipped and
+  disabled tests are listed under a folded **SKIPPED** heading. Press `w`
   in the results to copy the visible text (the region, or the whole buffer),
   leaving out folded logs.
 - Press **`a`** in settings or results to abort a run without closing either
