@@ -710,6 +710,49 @@ A forcibly killed Emacs leaves the file behind, which makes
     (lsp-bridge-enable-document-highlight-timer)
     (lsp-bridge-document-highlight-setup)))
 
+(defvar my-lsp-bridge-python-checked nil
+  "Non-nil once `lsp-bridge-python-command' has been validated.")
+
+(defun my-lsp-bridge-python-environment ()
+  "Return `process-environment' without variables that leak foreign modules.
+Shells such as DICE fbenv set PYTHONPATH to packages built for another
+Python, which breaks lsp-bridge's dependencies."
+  (append '("PYTHONPATH" "PYTHONHOME") process-environment))
+
+(defun my-lsp-bridge-python-usable-p (python)
+  "Return non-nil if PYTHON can import lsp-bridge's core dependencies."
+  (let ((process-environment (my-lsp-bridge-python-environment)))
+    (eq 0 (ignore-errors
+            (call-process python nil nil nil "-c"
+                          "import epc, orjson, sexpdata, six")))))
+
+(defun my-lsp-bridge-python-candidates ()
+  "Return Python executables on `exec-path', in search order."
+  (delete-dups
+   (cl-loop for dir in exec-path
+            nconc (cl-loop for name in '("python3" "python")
+                           for exe = (locate-file name (list dir) exec-suffixes
+                                                  #'file-executable-p)
+                           when exe collect exe))))
+
+(defun my-lsp-bridge-select-python ()
+  "Point `lsp-bridge-python-command' at a Python with lsp-bridge's dependencies."
+  (unless my-lsp-bridge-python-checked
+    (setq my-lsp-bridge-python-checked t)
+    (unless (and lsp-bridge-python-command
+                 (my-lsp-bridge-python-usable-p lsp-bridge-python-command))
+      (if-let ((python (cl-find-if #'my-lsp-bridge-python-usable-p
+                                   (my-lsp-bridge-python-candidates))))
+          (setq lsp-bridge-python-command python)
+        (message "lsp-bridge: no Python with epc/orjson/sexpdata/six found")))))
+
+(defun my-lsp-bridge-start-process-isolated (orig-fn &rest args)
+  "Start lsp-bridge with a usable Python and a clean Python environment.
+ORIG-FN is `lsp-bridge-start-process', called with ARGS."
+  (my-lsp-bridge-select-python)
+  (let ((process-environment (my-lsp-bridge-python-environment)))
+    (apply orig-fn args)))
+
 (defun my-lsp-bridge-cleanup-c-family-display ()
   "Remove C and C++ display modes when `lsp-bridge-mode' is disabled."
   (unless lsp-bridge-mode
@@ -739,6 +782,8 @@ A forcibly killed Emacs leaves the file behind, which makes
   (define-key my-lsp-bridge-keymap (kbd "h") #'my-lsp-bridge-popup-documentation)
 
   :config
+  (advice-add 'lsp-bridge-start-process :around
+              #'my-lsp-bridge-start-process-isolated)
   (advice-add 'lsp-bridge-popup-documentation--callback :around
               #'my-lsp-bridge-popup-documentation-unless-dismissed)
   (advice-add 'lsp-bridge-document-highlight-cleanup :around
