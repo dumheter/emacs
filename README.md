@@ -181,6 +181,19 @@ Run the DDF parsing/highlighting regression tests from this directory:
 emacs --batch -Q -L local-packages -l local-packages\ddf-ts-mode-tests.el -f ert-run-tests-batch-and-exit
 ```
 
+### Markdown preview
+
+In a Markdown buffer, `C-c C-v` (`md-preview`) opens a rendered preview to the
+right and `C-c C-v` again closes it. The preview re-renders shortly after each
+edit and scrolls to follow point. Rendering is done by
+`local-packages/md-preview.el` in Emacs Lisp, so no external converter is
+needed. It covers headings, emphasis, code spans and fenced code blocks
+(highlighted with the language's major mode), links, images, block quotes,
+nested and task lists, `<details>` blocks and GFM tables. Tables are drawn with
+box characters and their cells wrap to fit the window. In the preview, `n`/`p`
+move between headings, `TAB` moves between links, `RET` follows a link, `o`
+jumps to the source line, `g` re-renders and `q` closes it.
+
 ### Projectile tests
 
 - `C-c p c u` runs unit tests and `C-c p c n` runs integration tests. Both

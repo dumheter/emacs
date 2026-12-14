@@ -496,6 +496,13 @@ A forcibly killed Emacs leaves the file behind, which makes
 	      ("C-c C-e" . markdown-do))
   )
 
+(use-package md-preview
+  :ensure nil
+  :load-path "local-packages"
+  :after markdown-mode
+  :bind (:map markdown-mode-map
+              ("C-c C-v" . md-preview)))
+
 (use-package yasnippet
   :ensure t
   :diminish yas-minor-mode
