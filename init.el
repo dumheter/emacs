@@ -194,6 +194,10 @@ Warns if buffer has unsaved changes. Also removes stray ^M characters."
   ;; AI tools frequently update files outside Emacs, so automatically reload
   ;; visiting buffers instead of prompting about the on-disk change.
   (setq auto-revert-verbose nil)
+  ;; w32notify keeps a handle on each visited file's directory, which blocks
+  ;; renaming or deleting its parent folders, so poll on Windows instead.
+  (when (eq system-type 'windows-nt)
+    (setq auto-revert-use-notify nil))
   (global-auto-revert-mode 1)
   (defun ask-user-about-supersession-threat (_fn)
     "Always reread a visited file from disk without prompting."
