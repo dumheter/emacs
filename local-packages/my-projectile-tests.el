@@ -39,10 +39,12 @@
 
 (defvar my-projectile-tests-batch-settings nil
   "Saved batch settings: :exclude-slow, :threads, :filter, :discover, :fresh,
-:disable-logs, :disable-callstack-resolution, :gtest-repeat and :repeat.
+:disable-logs, :disable-callstack-resolution, :memconfig, :gtest-repeat and
+:repeat.
 SLOW tests are excluded and discovery mode is off by default.
 The thread count defaults to half the available logical CPUs.
-Both TnT disable flags default to enabled when their settings are absent.
+Both TnT disable flags and the TnT test memconfig default to enabled when
+their settings are absent.
 Both repeat counts default to 1.")
 
 (defvar my-projectile-tests-cache-directory
@@ -67,6 +69,74 @@ Build it as described in README.md.")
 
 (defconst my-projectile-tests--log-excerpt-size 20000
   "Number of trailing log characters shown for a batch error.")
+
+(defconst my-projectile-tests--test-scratchpad-preallocated-blocks 4
+  "ScratchPad blocks that TnT test processes preallocate with the test memconfig.
+Tool builds preallocate (commit) 128 ScratchPad blocks of 2 MB at startup,
+but a test process typically uses only a few of them.  Additional blocks
+are committed on demand, so a lower preallocation only lowers the commit
+charge, which limits how many test processes fit in RAM and the page file.")
+
+(defconst my-projectile-tests--test-memconfig
+  `(dict ("arenas" . (list (dict ("id" . "Global")
+                                 ("type" . "ScratchPad")
+                                 ("config" . (dict ("preAllocatedBlocks"
+                                                    . ,my-projectile-tests--test-scratchpad-preallocated-blocks)))))))
+  "Frostbite memory config passed to TnT test processes with -memconfig.
+See `my-projectile-tests--fson-encode' for the representation.")
+
+(defun my-projectile-tests--fson-varint (n)
+  "Return N encoded as an FSON variable-length unsigned integer."
+  (let (bytes)
+    (while (progn (push (logand n #x7f) bytes)
+                  (setq n (ash n -7))
+                  (> n 0))
+      (setcar bytes (logior (car bytes) #x80)))
+    (apply #'unibyte-string (nreverse bytes))))
+
+(defun my-projectile-tests--fson-encode (value &optional name)
+  "Return VALUE encoded as the binary FSON that Frostbite reads from -memconfig.
+VALUE is a string, a 32-bit integer, (dict (KEY . VALUE)...) or
+\(list VALUE...).  NAME is VALUE's key when it is an entry of a dict."
+  (let* ((header (lambda (type)
+                   (if name
+                       (concat (unibyte-string type)
+                               (encode-coding-string name 'utf-8)
+                               (unibyte-string 0))
+                     (unibyte-string (logior type #x80)))))
+         (container (lambda (type body)
+                      (let ((body (concat body (unibyte-string 0))))
+                        (concat (funcall header type)
+                                (my-projectile-tests--fson-varint (length body))
+                                body)))))
+    (pcase value
+      ((pred integerp)
+       (let ((n (logand value #xffffffff)))
+         (concat (funcall header 8)
+                 (unibyte-string (logand n #xff) (logand (ash n -8) #xff)
+                                 (logand (ash n -16) #xff) (ash n -24)))))
+      ((pred stringp)
+       (let ((data (concat (encode-coding-string value 'utf-8) (unibyte-string 0))))
+         (concat (funcall header 7)
+                 (my-projectile-tests--fson-varint (length data))
+                 data)))
+      (`(dict . ,entries)
+       (funcall container 2
+                (mapconcat (lambda (entry)
+                             (my-projectile-tests--fson-encode (cdr entry) (car entry)))
+                           entries "")))
+      (`(list . ,items)
+       (funcall container 1 (mapconcat #'my-projectile-tests--fson-encode items "")))
+      (_ (error "Unsupported FSON value: %S" value)))))
+
+(defun my-projectile-tests--write-test-memconfig (directory)
+  "Write the TnT test memconfig into DIRECTORY and return its path."
+  (let ((path (expand-file-name "test-memconfig.fson" directory))
+        (coding-system-for-write 'no-conversion))
+    (with-temp-file path
+      (set-buffer-multibyte nil)
+      (insert (my-projectile-tests--fson-encode my-projectile-tests--test-memconfig)))
+    path))
 
 (defun my-projectile-tests--tnt-p (root)
   "Return non-nil if ROOT is a TnT project root."
@@ -120,7 +190,7 @@ With prefix ARG, force the command prompt."
    'integration my-projectile-test-project-integration-cmd-map arg))
 
 (cl-defstruct my-projectile-tests--batch
-  kind root executable flags buffer cpus thread-limit threads exclude-slow filter
+  kind root executable flags memconfig buffer cpus thread-limit threads exclude-slow filter
   discover cache source cache-time estimate timed
   process pending outdir discovering tests results logs errors tests-done
   rerun-names reruns-total reruns-done start-time elapsed finished cancelled
@@ -134,8 +204,9 @@ With prefix ARG, force the command prompt."
   "Major mode for choosing and launching parallel Google Test batches.
 Press s to toggle SLOW-test exclusion, t to set threads, f to set an
 include filter, d to toggle discovery mode, r to toggle runs without cache,
-l/c to toggle TnT's disableLogs/disableCallstackResolution flags, or u/i to run
-unit/integration tests with the displayed settings.
+l/c to toggle TnT's disableLogs/disableCallstackResolution flags, m to toggle
+TnT's low-memory test memconfig, or u/i to run unit/integration tests with
+the displayed settings.
 Press g to set --gtest_repeat within each process, or p to set independent
 parallel repeats of each selected test.
 Press a to abort the most recently launched batch for this project.
@@ -173,6 +244,7 @@ otherwise use the muted shadow face."
          (disable-logs (my-projectile-tests--setting :disable-logs t))
          (disable-callstack-resolution
           (my-projectile-tests--setting :disable-callstack-resolution t))
+         (memconfig (my-projectile-tests--setting :memconfig t))
          (gtest-repeat (my-projectile-tests--setting :gtest-repeat 1))
          (repeat (my-projectile-tests--setting :repeat 1))
          (default-threads (my-projectile-tests--default-threads))
@@ -227,6 +299,13 @@ otherwise use the muted shadow face."
      "c" "disableCallstackResolution:"
      (if disable-callstack-resolution "ON (TnT only)" "OFF")
      (not disable-callstack-resolution))
+    (my-projectile-tests--insert-setting
+     "m" "Test memconfig:"
+     (if memconfig
+         (format "ON (TnT only; ScratchPad preallocated blocks = %d)"
+                 my-projectile-tests--test-scratchpad-preallocated-blocks)
+       "OFF")
+     (not memconfig))
     (insert "\n  "
             (propertize "RUN" 'face '(:inherit font-lock-keyword-face
                                               :weight bold))
@@ -309,6 +388,16 @@ Failed tests are still rerun with logging enabled."
   (setq my-projectile-tests-batch-settings
         (plist-put my-projectile-tests-batch-settings :disable-callstack-resolution
                    (not (my-projectile-tests--setting :disable-callstack-resolution t))))
+  (my-projectile-tests--render-settings))
+
+(defun my-projectile-tests--toggle-memconfig ()
+  "Toggle passing TnT's low-memory test memconfig to batches and reruns.
+The memconfig lowers each test process's ScratchPad preallocation so that
+more test processes fit in RAM and the page file."
+  (interactive)
+  (setq my-projectile-tests-batch-settings
+        (plist-put my-projectile-tests-batch-settings :memconfig
+                   (not (my-projectile-tests--setting :memconfig t))))
   (my-projectile-tests--render-settings))
 
 (defun my-projectile-tests--set-threads ()
@@ -398,6 +487,7 @@ Keep the result buffer and report ABORTED only after the runner acknowledges."
 (define-key my-projectile-tests-settings-mode-map (kbd "r") #'my-projectile-tests--toggle-fresh)
 (define-key my-projectile-tests-settings-mode-map (kbd "l") #'my-projectile-tests--toggle-disable-logs)
 (define-key my-projectile-tests-settings-mode-map (kbd "c") #'my-projectile-tests--toggle-disable-callstack-resolution)
+(define-key my-projectile-tests-settings-mode-map (kbd "m") #'my-projectile-tests--toggle-memconfig)
 (define-key my-projectile-tests-settings-mode-map (kbd "u") #'my-projectile-tests--run-unit)
 (define-key my-projectile-tests-settings-mode-map (kbd "i") #'my-projectile-tests--run-integration)
 (define-key my-projectile-tests-settings-mode-map (kbd "a") #'my-projectile-tests-abort)
@@ -906,6 +996,11 @@ is the reason the runner could not start the process."
         (default-directory (my-projectile-tests--batch-root batch)))
     (setf (my-projectile-tests--batch-outdir batch)
           (make-temp-file "emacs-test-runner-" t))
+    (when (my-projectile-tests--batch-memconfig batch)
+      (setq flags (append flags
+                          (list "-memconfig"
+                                (my-projectile-tests--write-test-memconfig
+                                 (my-projectile-tests--batch-outdir batch))))))
     (when cache
       (make-directory (file-name-directory cache) t))
     (let ((process (make-process
@@ -970,6 +1065,7 @@ is the reason the runner could not start the process."
                              '("-disableLogs"))
                            (when (my-projectile-tests--setting :disable-callstack-resolution t)
                              '("-disableCallstackResolution"))))
+                 :memconfig (and tnt (my-projectile-tests--setting :memconfig t))
                  :buffer buffer :settings-buffer settings-buffer :cpus (num-processors)
                  :thread-limit (or (plist-get settings :threads)
                                    (my-projectile-tests--default-threads))
@@ -1035,7 +1131,9 @@ unit or integration tests.  Press r to toggle run without cache: always discover
 tests and distribute them round-robin without reading or writing a
 timing cache.  Run without cache overrides discovery mode.  Settings persist
 across Emacs sessions.  Press l or c to toggle TnT's disableLogs or
-disableCallstackResolution flag; both default to enabled.
+disableCallstackResolution flag; both default to enabled.  Press m to
+toggle TnT's test memconfig (default: enabled), which lowers each test
+process's ScratchPad preallocation so that more processes fit in memory.
 Press g to set --gtest_repeat within each process, or p to repeat each
 selected test independently across the threads.  Both counts default to 1,
 and multiply when used together.

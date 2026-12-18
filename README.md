@@ -202,15 +202,20 @@ jumps to the source line, `g` re-renders and `q` closes it.
   (default: excluded), `t` sets the thread count (default: half the logical
   CPUs), `f` sets a name filter, `d` toggles discovery mode (default: off),
   `r` toggles **Run without cache**, `l`/`c` toggle
-  `disableLogs`/`disableCallstackResolution`, `g` sets **Google Test repeat**,
-  `p` sets **Parallel repeat**, and `u`/`i` run
-  unit/integration tests. Both disable flags default to enabled, apply only
-  to TnT batches, and are saved across Emacs sessions with the other settings.
+  `disableLogs`/`disableCallstackResolution`, `m` toggles the **Test
+  memconfig**, `g` sets **Google Test repeat**, `p` sets **Parallel repeat**,
+  and `u`/`i` run unit/integration tests. Both disable flags and the test
+  memconfig default to enabled, apply only to TnT batches, and are saved
+  across Emacs sessions with the other settings.
   Outside TnT it prompts for the Google Test executable. Failed tests are
   rerun with logging; press `TAB` on a failure to expand its log. Skipped and
   disabled tests are listed under a folded **SKIPPED** heading. Press `w`
   in the results to copy the visible text (the region, or the whole buffer),
   leaving out folded logs.
+- The **Test memconfig** passes `-memconfig` with a low-memory config that
+  mirrors TnT's `test_runner.py`, so more parallel test processes fit in
+  memory. Diagnostic reruns use it too. The file is written to the batch's
+  temporary output directory and removed with it.
 - Press **`a`** in settings or results to abort a run without closing either
   buffer; `q` still only closes the settings window. Settings target the most
   recently launched batch for that project; results target their own batch.
